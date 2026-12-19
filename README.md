@@ -1,27 +1,30 @@
 # ink-reader
 
-Reads handwriting with a neural network I built and am learning from scratch.
+Draw a digit in the browser and a neural network I trained reads it.
 
-Right now it reads handwritten digits (0 to 9) from the MNIST dataset. Later it may read letters and words too.
+The model is a small CNN in PyTorch, trained on MNIST (60,000 handwritten digits). It gets about 99 out of 100 test digits right. A FastAPI server sends each drawing to the model and returns its guess.
 
-I'm building it one step at a time so I understand every part.
+Built while learning PyTorch, with Claude as a tutor;
 
-## Plan
+## Files
 
-1. `reader.py`: loads MNIST and trains the model that reads the digits (PyTorch)
-2. `app.py`: a small API you can send a drawing to and get the digit back
-3. Later: a database, Docker, automatic checks on GitHub, and running it in the cloud
-
-## Folders
-
-- `ink_reader/`: the project's code goes here
+- `ink_reader/reader.py`: loads MNIST, defines the CNN, trains it, saves it
+- `ink_reader/app.py`: FastAPI server with one route, `POST /guess`
+- `ink_reader/pad.html`: the drawing page
 - `requirements.txt`: the Python packages it needs
 
 ## How to run
 
-The code isn't here yet. Once it is:
+Put the 4 MNIST `.gz` files in `data/mnist/`, then from the repo root:
 
 ```
 pip install -r requirements.txt
-python ink_reader/reader.py
+python -m ink_reader.reader
+python -m uvicorn ink_reader.app:app --port 8080
 ```
+
+Open http://127.0.0.1:8080 and draw.
+
+## Next
+
+Docker, then running it in the cloud.

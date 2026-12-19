@@ -1,0 +1,156 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Digit pad</title>
+<style>
+  :root {
+    --paper: #f7f5f0; --ink: #1d1d1f; --page: #101114; --card: #1a1c21; --line: #2c2f36;
+    --text: #ececf1; --muted: #9a9ca5; --accent: #5b8def; --bar: #3a3f4a; --good: #3fb37f;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--page); color: var(--text); font: 15px/1.45 system-ui, "Segoe UI", sans-serif; }
+  main { max-width: 980px; margin: 0 auto; padding: 28px 20px 40px; }
+  h1 { font-size: 24px; margin: 0 0 4px; }
+  .lead { color: var(--muted); margin: 0 0 22px; }
+  .row { display: flex; gap: 20px; flex-wrap: wrap; align-items: flex-start; }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 16px; }
+  .card h2 { font-size: 13px; font-weight: 600; color: var(--muted); text-transform: uppercase; letter-spacing: .04em; margin: 0 0 10px; }
+  .note { color: var(--muted); font-size: 13px; margin: 8px 0 0; }
+  #pad { width: 320px; height: 320px; background: var(--paper); border-radius: 10px; touch-action: none; cursor: crosshair; display: block; }
+  button { margin-top: 12px; background: var(--bar); color: var(--text); border: 0; border-radius: 8px; padding: 8px 18px; font: inherit; cursor: pointer; }
+  button:hover { background: #4a5060; }
+  .answer { display: flex; gap: 14px; align-items: stretch; margin-bottom: 14px; }
+  .box { background: #22252c; border-radius: 10px; padding: 10px 14px; min-width: 110px; }
+  .box .label { color: var(--muted); font-size: 12px; }
+  .box .value { font-size: 22px; font-weight: 700; }
+  .box .big { font-size: 64px; font-weight: 800; line-height: 1; margin-top: 4px; }
+  .bars { display: grid; grid-template-columns: 18px 1fr 44px; gap: 5px 10px; align-items: center; font-variant-numeric: tabular-nums; }
+  .bars .track { height: 12px; background: #22252c; border-radius: 6px; overflow: hidden; }
+  .bars .fill { height: 100%; width: 0; background: var(--bar); border-radius: 0 4px 4px 0; transition: width .15s; }
+  .bars .fill.top { background: var(--accent); }
+  .bars .pct { color: var(--muted); text-align: right; font-size: 13px; }
+  canvas.small { image-rendering: pixelated; border-radius: 6px; background: #000; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Digit pad</h1>
+  <p class="lead">Draw one digit, 0 to 9. The reader guesses while you draw.</p>
+
+  <div class="row">
+    <div class="card">
+      <h2>Draw here</h2>
+      <canvas id="pad" width="320" height="320"></canvas>
+      <button id="clear">Clear</button>
+    </div>
+
+    <div class="card" style="flex: 1; min-width: 300px;">
+      <h2>The reader (trained on MNIST, 60,000 digits)</h2>
+      <div class="answer">
+        <div class="box"><div class="label">It reads</div><div class="big" id="guess">?</div></div>
+        <div class="box"><div class="label">How sure</div><div class="value" id="sure">–</div>
+          <div class="label" style="margin-top:10px">What it sees, 28 x 28</div>
+          <canvas class="small" id="seen" width="28" height="28" style="width:84px;height:84px;margin-top:4px"></canvas>
+        </div>
+      </div>
+      <div class="bars" id="bars"></div>
+      <p class="note">One bar per digit: how likely the reader thinks each one is. They add up to 100.</p>
+    </div>
+  </div>
+</main>
+
+<script>
+const pad = document.getElementById("pad");
+const pen = pad.getContext("2d");
+pen.lineWidth = 24; pen.lineCap = "round"; pen.lineJoin = "round"; pen.strokeStyle = "#1d1d1f";
+const SIDE = 112;
+const shrink = document.createElement("canvas");
+shrink.width = shrink.height = SIDE;
+const shrinkPen = shrink.getContext("2d", { willReadFrequently: true });
+
+let drawing = false, last = null, inkOnPad = false;
+let busy = false, waiting = false;
+
+function spot(e) {
+  const r = pad.getBoundingClientRect();
+  return { x: (e.clientX - r.left) * pad.width / r.width, y: (e.clientY - r.top) * pad.height / r.height };
+}
+pad.addEventListener("pointerdown", e => {
+  drawing = true; last = spot(e); pad.setPointerCapture(e.pointerId);
+  pen.beginPath(); pen.arc(last.x, last.y, pen.lineWidth / 2, 0, 2 * Math.PI); pen.fillStyle = pen.strokeStyle; pen.fill();
+  inkOnPad = true; ask();
+});
+pad.addEventListener("pointermove", e => {
+  if (!drawing) return;
+  const now = spot(e);
+  pen.beginPath(); pen.moveTo(last.x, last.y); pen.lineTo(now.x, now.y); pen.stroke();
+  last = now; ask();
+});
+["pointerup", "pointercancel"].forEach(kind => pad.addEventListener(kind, () => { drawing = false; ask(); }));
+
+document.getElementById("clear").addEventListener("click", () => {
+  pen.clearRect(0, 0, pad.width, pad.height); inkOnPad = false; show(null);
+});
+
+function inkNumbers() {
+  // alpha channel = how much ink, 0 to 1
+  shrinkPen.clearRect(0, 0, SIDE, SIDE);
+  shrinkPen.imageSmoothingQuality = "high";
+  shrinkPen.drawImage(pad, 0, 0, SIDE, SIDE);
+  const rgba = shrinkPen.getImageData(0, 0, SIDE, SIDE).data;
+  const ink = new Array(SIDE * SIDE);
+  for (let i = 0; i < ink.length; i++) ink[i] = Math.round(rgba[4 * i + 3] / 255 * 100) / 100;
+  return ink;
+}
+
+async function ask() {
+  if (!inkOnPad) return;
+  if (busy) { waiting = true; return; }  // one request at a time
+  busy = true;
+  try {
+    const answer = await fetch("/guess", {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ side: SIDE, ink: inkNumbers() }),
+    }).then(r => r.json());
+    if (inkOnPad) show(answer);
+  } catch (err) {
+    document.getElementById("sure").textContent = "No answer. Is uvicorn running?";
+  }
+  busy = false;
+  if (waiting) { waiting = false; ask(); }
+}
+
+function paint(canvasId, numbers, side) {
+  const c = document.getElementById(canvasId).getContext("2d");
+  const img = c.createImageData(side, side);
+  for (let i = 0; i < side * side; i++) {
+    const v = Math.round((numbers ? numbers[i] : 0) * 255);
+    img.data[4 * i] = img.data[4 * i + 1] = img.data[4 * i + 2] = v; img.data[4 * i + 3] = 255;
+  }
+  c.putImageData(img, 0, 0);
+}
+
+const bars = document.getElementById("bars");
+for (let d = 0; d < 10; d++) {
+  bars.insertAdjacentHTML("beforeend",
+    `<div>${d}</div><div class="track"><div class="fill" id="fill${d}"></div></div><div class="pct" id="pct${d}">–</div>`);
+}
+
+function show(answer) {
+  for (let d = 0; d < 10; d++) {
+    const p = answer ? answer.chances[d] * 100 : 0;
+    const fill = document.getElementById("fill" + d);
+    fill.style.width = p + "%";
+    fill.classList.toggle("top", !!answer && d === answer.guess);
+    document.getElementById("pct" + d).textContent = answer ? (p < 1 && p > 0 ? "<1" : Math.round(p)) + "%" : "–";
+  }
+  document.getElementById("guess").textContent = answer ? answer.guess : "?";
+  document.getElementById("sure").textContent = answer ? Math.round(answer.chances[answer.guess] * 100) + " of 100" : "–";
+  paint("seen", answer && answer.picture, 28);
+}
+show(null);
+</script>
+</body>
+</html>
