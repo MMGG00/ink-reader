@@ -2,7 +2,7 @@
 
 Draw a digit in the browser and a neural network I trained reads it.
 
-**Live demo:** <https://ink-reader.cloud.run link> (if nobody has used it in a while, the first load can take a few seconds)
+**Live demo:** https://ink-reader.cloud.run (if nobody has used it in a while, the first load can take a few seconds)
 
 The model is a small CNN in PyTorch, trained on MNIST (60,000 handwritten digits). It gets about 99 out of 100 test digits right. A FastAPI server sends each drawing to the model and returns its guess.
 
