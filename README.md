@@ -6,7 +6,7 @@ Draw a digit in the browser and a neural network I trained reads it.
 
 The model is a small CNN in PyTorch, trained on MNIST (60,000 handwritten digits). It gets about 99 out of 100 test digits right. A FastAPI server sends each drawing to the model and returns its guess.
 
-Built while learning PyTorch, with Claude as a tutor; I can explain every line.
+Built while learning PyTorch, with Claude as a tutor. Claude wrote the drawing page.
 
 ## Files
 

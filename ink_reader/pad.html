@@ -116,7 +116,7 @@ async function ask() {
     }).then(r => r.json());
     if (inkOnPad) show(answer);
   } catch (err) {
-    document.getElementById("sure").textContent = "No answer. Is uvicorn running?";
+    document.getElementById("sure").textContent = "Something went wrong. Please try again.";
   }
   busy = false;
   if (waiting) { waiting = false; ask(); }
